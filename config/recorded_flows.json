@@ -1,0 +1,87 @@
+{
+  "timestamp": "2026-03-09T01:47:03.135655",
+  "actions": [
+    {
+      "type": "click",
+      "selector": "span.label",
+      "text": "Registro de horas",
+      "timestamp": 1773042412595
+    },
+    {
+      "type": "click",
+      "selector": "button.btn",
+      "text": "Ver registro",
+      "timestamp": 1773042413756
+    },
+    {
+      "type": "click",
+      "selector": "span.mat-mdc-button-touch-target",
+      "text": "",
+      "timestamp": 1773042416225
+    },
+    {
+      "type": "click",
+      "selector": "span.label",
+      "text": "Editar",
+      "timestamp": 1773042417104
+    },
+    {
+      "type": "click",
+      "selector": "span.mat-mdc-button-touch-target",
+      "text": "",
+      "timestamp": 1773042418716
+    },
+    {
+      "type": "click",
+      "selector": "span.mat-mdc-button-touch-target",
+      "text": "",
+      "timestamp": 1773042419344
+    },
+    {
+      "type": "click",
+      "selector": "span.mdc-button__label",
+      "text": "No agregar",
+      "timestamp": 1773042420412
+    }
+  ],
+  "api_calls": [
+    {
+      "method": "POST",
+      "url": "https://pre-intranet.2bcore.com.mx/api/log/getByCollaborator",
+      "timestamp": "2026-03-09T01:47:03.122141"
+    },
+    {
+      "method": "POST",
+      "url": "https://pre-intranet.2bcore.com.mx/api/time/get",
+      "timestamp": "2026-03-09T01:47:03.124958"
+    },
+    {
+      "method": "POST",
+      "url": "https://pre-intranet.2bcore.com.mx/api/oportunity/getByEmployee",
+      "timestamp": "2026-03-09T01:47:03.125107"
+    },
+    {
+      "method": "POST",
+      "url": "https://pre-intranet.2bcore.com.mx/api/log/getOne",
+      "timestamp": "2026-03-09T01:47:03.130527"
+    },
+    {
+      "method": "POST",
+      "url": "https://pre-intranet.2bcore.com.mx/api/staff/getAll",
+      "timestamp": "2026-03-09T01:47:03.130936"
+    },
+    {
+      "method": "POST",
+      "url": "https://pre-intranet.2bcore.com.mx/api/log/update",
+      "timestamp": "2026-03-09T01:47:03.132083"
+    }
+  ],
+  "visited_pages": [
+    "https://pre-intranet.2bcore.com.mx/update/69ae771a8bd68126155227ac",
+    "https://pre-intranet.2bcore.com.mx/register;time=1773036000000",
+    "https://pre-intranet.2bcore.com.mx/hours-employee"
+  ],
+  "total_actions": 7,
+  "total_apis": 6,
+  "total_pages": 3
+}

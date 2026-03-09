@@ -85,15 +85,123 @@ class CrawlerAgent:
                 
                 self.forms.append(form_data)
             
+            # Pruebas de seguridad frontend
+            frontend_vulns = self._test_frontend_security()
+            
             # Registrar endpoint
             self.discovered_endpoints.append({
                 'url': url,
                 'title': self.page.title(),
-                'forms_count': len(forms)
+                'forms_count': len(forms),
+                'frontend_vulnerabilities': frontend_vulns
             })
             
         except Exception as e:
             logger.error(f"Error extrayendo info de {url}: {str(e)}")
+    
+    def _test_frontend_security(self) -> List[Dict]:
+        """Prueba seguridad del frontend en la página actual"""
+        vulnerabilities = []
+        
+        try:
+            # 1. Analizar JavaScript peligroso
+            dangerous_js = self.page.evaluate("""
+                () => {
+                    const scripts = Array.from(document.querySelectorAll('script'));
+                    const dangerous = [];
+                    
+                    scripts.forEach(script => {
+                        const code = script.innerHTML;
+                        if (code.includes('innerHTML') || 
+                            code.includes('eval(') || 
+                            code.includes('document.write') ||
+                            code.includes('dangerouslySetInnerHTML')) {
+                            dangerous.push({
+                                pattern: code.includes('innerHTML') ? 'innerHTML' :
+                                        code.includes('eval') ? 'eval' :
+                                        code.includes('document.write') ? 'document.write' : 'dangerouslySetInnerHTML',
+                                snippet: code.substring(0, 100)
+                            });
+                        }
+                    });
+                    
+                    return dangerous;
+                }
+            """)
+            
+            if dangerous_js:
+                vulnerabilities.append({
+                    'type': 'DANGEROUS_JS_PATTERNS',
+                    'severity': 'HIGH',
+                    'findings': dangerous_js
+                })
+            
+            # 2. Verificar almacenamiento inseguro de tokens
+            storage_check = self.page.evaluate("""
+                () => {
+                    const local = JSON.stringify(localStorage);
+                    const session = JSON.stringify(sessionStorage);
+                    
+                    return {
+                        hasTokenInLocal: local.toLowerCase().includes('token') || local.toLowerCase().includes('jwt'),
+                        hasTokenInSession: session.toLowerCase().includes('token') || session.toLowerCase().includes('jwt')
+                    };
+                }
+            """)
+            
+            if storage_check['hasTokenInLocal'] or storage_check['hasTokenInSession']:
+                vulnerabilities.append({
+                    'type': 'INSECURE_TOKEN_STORAGE',
+                    'severity': 'CRITICAL',
+                    'localStorage': storage_check['hasTokenInLocal'],
+                    'sessionStorage': storage_check['hasTokenInSession']
+                })
+            
+            # 3. Detectar framework y probar template injection
+            framework = self.page.evaluate("""
+                () => {
+                    if (window.angular) return 'angular';
+                    if (window.Vue) return 'vue';
+                    if (window.React) return 'react';
+                    return 'unknown';
+                }
+            """)
+            
+            if framework != 'unknown':
+                vulnerabilities.append({
+                    'type': 'FRAMEWORK_DETECTED',
+                    'severity': 'INFO',
+                    'framework': framework
+                })
+            
+            # 4. Verificar postMessage listeners
+            postmessage_check = self.page.evaluate("""
+                () => {
+                    let hasUnsafeListener = false;
+                    const originalAddEventListener = window.addEventListener;
+                    
+                    window.addEventListener = function(type, listener) {
+                        if (type === 'message') {
+                            hasUnsafeListener = true;
+                        }
+                        return originalAddEventListener.apply(this, arguments);
+                    };
+                    
+                    return hasUnsafeListener;
+                }
+            """)
+            
+            if postmessage_check:
+                vulnerabilities.append({
+                    'type': 'POSTMESSAGE_LISTENER',
+                    'severity': 'MEDIUM',
+                    'description': 'Page has postMessage listeners - verify origin validation'
+                })
+            
+        except Exception as e:
+            logger.debug(f"Error en pruebas frontend: {str(e)}")
+        
+        return vulnerabilities
     
     def _extract_links(self) -> List[str]:
         """Extrae todos los enlaces de la página"""
