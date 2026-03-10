@@ -1,9 +1,10 @@
-"""Generador de reportes HTML"""
+"""Generador de reportes HTML y PDF con separación Frontend/Backend"""
 from jinja2 import Template
 from datetime import datetime
 from typing import Dict, List
 from pathlib import Path
 from utils.helpers import setup_logger
+from agents.pdf_report_generator import PDFReportGenerator
 
 logger = setup_logger(__name__)
 
@@ -12,10 +13,30 @@ class ReportGenerator:
         self.output_folder = Path(output_folder)
         self.output_folder.mkdir(parents=True, exist_ok=True)
         
-    def generate_report(self, analysis_data: Dict, target_url: str) -> str:
-        """Genera reporte HTML completo"""
-        logger.info("Generando reporte HTML")
+    def generate_report(self, analysis_data: Dict, target_url: str, metrics: Dict = None) -> Dict:
+        """Genera reportes HTML y PDF completos"""
+        logger.info("Generando reportes HTML y PDF")
         
+        if metrics is None:
+            metrics = {
+                'execution_date': datetime.now().strftime('%Y-%m-%d'),
+                'start_time': 'N/A',
+                'end_time': datetime.now().strftime('%H:%M:%S'),
+                'execution_time': 'N/A',
+                'modules_tested': len(analysis_data.get('test_cases', [])),
+                'screenshots': 0,
+                'total_tests': len(analysis_data.get('test_cases', []))
+            }
+        
+        html_path = self._generate_html(analysis_data, target_url)
+        pdf_generator = PDFReportGenerator(str(self.output_folder))
+        pdf_path = pdf_generator.generate_pdf_report(analysis_data, target_url, metrics)
+        
+        logger.info(f"Reportes generados - HTML: {html_path}, PDF: {pdf_path}")
+        return {'html': html_path, 'pdf': pdf_path}
+    
+    def _generate_html(self, analysis_data: Dict, target_url: str) -> str:
+        """Genera reporte HTML"""
         template = self._get_template()
         
         report_data = {
@@ -23,11 +44,17 @@ class ReportGenerator:
             'timestamp': datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
             'security_score': analysis_data.get('security_score', 0),
             'vulnerabilities': analysis_data.get('vulnerabilities', []),
+            'frontend_vulnerabilities': analysis_data.get('frontend_vulnerabilities', []),
+            'backend_vulnerabilities': analysis_data.get('backend_vulnerabilities', []),
             'total_vulnerabilities': analysis_data.get('total_vulnerabilities', 0),
             'critical_count': analysis_data.get('critical_count', 0),
             'high_count': analysis_data.get('high_count', 0),
             'medium_count': analysis_data.get('medium_count', 0),
             'low_count': analysis_data.get('low_count', 0),
+            'frontend_critical': analysis_data.get('frontend_critical', 0),
+            'frontend_high': analysis_data.get('frontend_high', 0),
+            'backend_critical': analysis_data.get('backend_critical', 0),
+            'backend_high': analysis_data.get('backend_high', 0),
             'recommendations': analysis_data.get('recommendations', []),
             'deployment_decision': analysis_data.get('deployment_decision', {}),
             'metrics': analysis_data.get('metrics', {}),
@@ -35,7 +62,6 @@ class ReportGenerator:
         }
         
         html_content = template.render(**report_data)
-        
         report_path = self.output_folder / 'security_report.html'
         with open(report_path, 'w', encoding='utf-8') as f:
             f.write(html_content)
@@ -44,7 +70,7 @@ class ReportGenerator:
         return str(report_path)
     
     def _get_template(self) -> Template:
-        """Retorna template HTML"""
+        """Retorna template HTML con detalle completo de vulnerabilidades"""
         template_str = '''
 <!DOCTYPE html>
 <html lang="es">
@@ -83,10 +109,26 @@ class ReportGenerator:
         .severity-badge.low { background: #388e3c; }
         
         .vuln-details { margin-top: 15px; }
-        .vuln-details p { margin-bottom: 10px; line-height: 1.6; }
-        .vuln-details strong { color: #667eea; }
+        .vuln-section { margin-bottom: 15px; padding: 12px; background: white; border-radius: 5px; }
+        .vuln-section-title { font-weight: bold; color: #667eea; margin-bottom: 8px; font-size: 0.95em; }
+        .vuln-section-content { margin-left: 10px; line-height: 1.6; }
+        .vuln-section-content p { margin-bottom: 8px; }
         
-        .code-block { background: #2d2d2d; color: #f8f8f2; padding: 15px; border-radius: 5px; overflow-x: auto; margin: 10px 0; font-family: 'Courier New', monospace; }
+        .code-block { background: #2d2d2d; color: #f8f8f2; padding: 15px; border-radius: 5px; overflow-x: auto; margin: 10px 0; font-family: 'Courier New', monospace; font-size: 0.9em; }
+        
+        .test-details { background: #e8f4f8; border-left: 3px solid #2196f3; padding: 12px; margin: 10px 0; border-radius: 3px; }
+        .test-details strong { color: #01579b; }
+        
+        .solution-box { background: #e8f5e9; border-left: 3px solid #4caf50; padding: 12px; margin: 10px 0; border-radius: 3px; }
+        .solution-box strong { color: #2e7d32; }
+        
+        .evidence-box { background: #fff3e0; border-left: 3px solid #ff9800; padding: 12px; margin: 10px 0; border-radius: 3px; }
+        .evidence-box strong { color: #e65100; }
+        
+        .layer-badge { display: inline-block; padding: 3px 10px; border-radius: 15px; font-size: 0.85em; margin-left: 10px; }
+        .layer-frontend { background: #e1f5fe; color: #01579b; }
+        .layer-backend { background: #f3e5f5; color: #4a148c; }
+        .layer-infrastructure { background: #fff3e0; color: #e65100; }
         
         .recommendation { background: #e3f2fd; border-left: 4px solid #2196f3; padding: 15px; margin-bottom: 15px; border-radius: 5px; }
         .recommendation-priority { font-weight: bold; color: #2196f3; margin-bottom: 5px; }
@@ -119,7 +161,6 @@ class ReportGenerator:
             <p><strong>Fecha:</strong> {{ timestamp }}</p>
         </div>
         
-        <!-- Scorecard -->
         <div class="scorecard">
             <div class="score-item">
                 <div class="score-label">Security Score</div>
@@ -141,69 +182,170 @@ class ReportGenerator:
             </div>
         </div>
         
-        <!-- Decisión de Despliegue -->
+        <div class="section" style="margin-bottom: 30px;">
+            <h2 class="section-title">📊 Resumen por Capas</h2>
+            <div class="metrics-grid">
+                <div class="metric-item">
+                    <div class="metric-label">🎨 Frontend</div>
+                    <div class="metric-value" style="color: #667eea;">{{ frontend_vulnerabilities|length }}</div>
+                    <p style="font-size: 0.85em; margin-top: 5px;">🔴 {{ frontend_critical }} Críticas | 🟠 {{ frontend_high }} Altas</p>
+                </div>
+                <div class="metric-item">
+                    <div class="metric-label">⚙️ Backend/API</div>
+                    <div class="metric-value" style="color: #f57c00;">{{ backend_vulnerabilities|length }}</div>
+                    <p style="font-size: 0.85em; margin-top: 5px;">🔴 {{ backend_critical }} Críticas | 🟠 {{ backend_high }} Altas</p>
+                </div>
+            </div>
+        </div>
+        
         <div class="deployment-decision {{ deployment_decision.color }}">
             <h2>{{ deployment_decision.recommendation }}</h2>
             <p>{{ deployment_decision.reason }}</p>
         </div>
         
-        <!-- Resumen Ejecutivo -->
         <div class="section">
             <h2 class="section-title">📊 Resumen Ejecutivo</h2>
-            <p>Se realizó un análisis de seguridad automatizado sobre la aplicación web objetivo utilizando técnicas de pentesting basadas en OWASP Top 10 y pruebas adicionales de seguridad.</p>
-            <p style="margin-top: 15px;">El análisis identificó <strong>{{ total_vulnerabilities }}</strong> vulnerabilidades, de las cuales <strong>{{ critical_count }}</strong> son críticas y <strong>{{ high_count }}</strong> son de severidad alta.</p>
-            <p style="margin-top: 15px;">El score de seguridad general es de <strong>{{ security_score }}/100</strong>.</p>
+            <p>Se realizó un análisis de seguridad automatizado sobre la aplicación web objetivo utilizando técnicas de pentesting basadas en OWASP Top 10.</p>
+            <p style="margin-top: 15px;">El análisis identificó <strong>{{ total_vulnerabilities }}</strong> vulnerabilidades: <strong>{{ frontend_vulnerabilities|length }}</strong> en Frontend y <strong>{{ backend_vulnerabilities|length }}</strong> en Backend/API.</p>
+            <p style="margin-top: 15px;">Score de seguridad: <strong>{{ security_score }}/100</strong></p>
         </div>
         
-        <!-- Métricas de Ejecución -->
         <div class="section">
-            <h2 class="section-title">⚡ Métricas de Ejecución</h2>
-            <div class="metrics-grid">
-                <div class="metric-item">
-                    <div class="metric-value">{{ test_cases|length }}</div>
-                    <div class="metric-label">Casos de Prueba</div>
-                </div>
-                <div class="metric-item">
-                    <div class="metric-value">{{ vulnerabilities|length }}</div>
-                    <div class="metric-label">Vulnerabilidades</div>
-                </div>
-                <div class="metric-item">
-                    <div class="metric-value">{{ medium_count + low_count }}</div>
-                    <div class="metric-label">Riesgo Medio/Bajo</div>
-                </div>
-            </div>
-        </div>
-        
-        <!-- Vulnerabilidades Detectadas -->
-        <div class="section">
-            <h2 class="section-title">🔍 Vulnerabilidades Detectadas</h2>
-            {% if vulnerabilities %}
-                {% for vuln in vulnerabilities %}
+            <h2 class="section-title">🎨 Vulnerabilidades Frontend</h2>
+            {% if frontend_vulnerabilities %}
+                <p style="margin-bottom: 20px;"><strong>Total:</strong> {{ frontend_vulnerabilities|length }} | <strong>Críticas:</strong> {{ frontend_critical }} | <strong>Altas:</strong> {{ frontend_high }}</p>
+                {% for vuln in frontend_vulnerabilities %}
                 <div class="vulnerability {{ vuln.severity|lower }}">
                     <div class="vuln-header">
-                        <div class="vuln-title">{{ vuln.type }} - {{ vuln.category }}</div>
+                        <div class="vuln-title">{{ vuln.type }} <span class="layer-badge layer-frontend">Frontend</span></div>
                         <span class="severity-badge {{ vuln.severity|lower }}">{{ vuln.severity }}</span>
                     </div>
                     <div class="vuln-details">
-                        <p><strong>Endpoint:</strong> {{ vuln.endpoint }}</p>
-                        <p><strong>Método:</strong> {{ vuln.method }}</p>
-                        <p><strong>Descripción:</strong> {{ vuln.description }}</p>
-                        <p><strong>Impacto:</strong> {{ vuln.impact }}</p>
-                        <p><strong>CVSS Score:</strong> {{ vuln.cvss_score }}</p>
-                        {% if vuln.payload %}
-                        <p><strong>Payload Utilizado:</strong></p>
-                        <div class="code-block">{{ vuln.payload }}</div>
-                        {% endif %}
-                        <p><strong>Remediación:</strong> {{ vuln.remediation }}</p>
+                        <div class="vuln-section">
+                            <div class="vuln-section-title">📍 Ubicación</div>
+                            <div class="vuln-section-content">
+                                <p><strong>Endpoint:</strong> {{ vuln.endpoint }}</p>
+                                <p><strong>Método:</strong> {{ vuln.method }}</p>
+                                <p><strong>Categoría OWASP:</strong> {{ vuln.category }}</p>
+                            </div>
+                        </div>
+                        
+                        <div class="vuln-section">
+                            <div class="vuln-section-title">🔍 Descripción</div>
+                            <div class="vuln-section-content">
+                                <p>{{ vuln.description }}</p>
+                            </div>
+                        </div>
+                        
+                        <div class="test-details">
+                            <strong>🧪 Prueba Realizada:</strong>
+                            <p style="margin-top: 8px;">{{ vuln.test_performed }}</p>
+                        </div>
+                        
+                        <div class="vuln-section">
+                            <div class="vuln-section-title">❌ Qué Falló</div>
+                            <div class="vuln-section-content">
+                                <p>{{ vuln.what_failed }}</p>
+                                {% if vuln.payload %}
+                                <p><strong>Payload Utilizado:</strong></p>
+                                <div class="code-block">{{ vuln.payload }}</div>
+                                {% endif %}
+                            </div>
+                        </div>
+                        
+                        <div class="vuln-section">
+                            <div class="vuln-section-title">⚠️ Impacto</div>
+                            <div class="vuln-section-content">
+                                <p>{{ vuln.impact }}</p>
+                                <p><strong>CVSS Score:</strong> {{ vuln.cvss_score }}/10</p>
+                            </div>
+                        </div>
+                        
+                        <div class="solution-box">
+                            <strong>✅ Solución Recomendada:</strong>
+                            <p style="margin-top: 8px;">{{ vuln.remediation }}</p>
+                        </div>
+                        
+                        <div class="evidence-box">
+                            <strong>📸 Evidencia:</strong>
+                            <p style="margin-top: 8px;">{{ vuln.evidence_name }}</p>
+                        </div>
                     </div>
                 </div>
                 {% endfor %}
             {% else %}
-                <p>✅ No se detectaron vulnerabilidades en el análisis.</p>
+                <p>✅ No se detectaron vulnerabilidades Frontend.</p>
             {% endif %}
         </div>
         
-        <!-- Recomendaciones Priorizadas -->
+        <div class="section">
+            <h2 class="section-title">⚙️ Vulnerabilidades Backend/API</h2>
+            {% if backend_vulnerabilities %}
+                <p style="margin-bottom: 20px;"><strong>Total:</strong> {{ backend_vulnerabilities|length }} | <strong>Críticas:</strong> {{ backend_critical }} | <strong>Altas:</strong> {{ backend_high }}</p>
+                {% for vuln in backend_vulnerabilities %}
+                <div class="vulnerability {{ vuln.severity|lower }}">
+                    <div class="vuln-header">
+                        <div class="vuln-title">{{ vuln.type }} <span class="layer-badge layer-backend">Backend/API</span></div>
+                        <span class="severity-badge {{ vuln.severity|lower }}">{{ vuln.severity }}</span>
+                    </div>
+                    <div class="vuln-details">
+                        <div class="vuln-section">
+                            <div class="vuln-section-title">📍 Ubicación</div>
+                            <div class="vuln-section-content">
+                                <p><strong>Endpoint API:</strong> {{ vuln.endpoint }}</p>
+                                <p><strong>Método HTTP:</strong> {{ vuln.method }}</p>
+                                <p><strong>Categoría OWASP:</strong> {{ vuln.category }}</p>
+                            </div>
+                        </div>
+                        
+                        <div class="vuln-section">
+                            <div class="vuln-section-title">🔍 Descripción</div>
+                            <div class="vuln-section-content">
+                                <p>{{ vuln.description }}</p>
+                            </div>
+                        </div>
+                        
+                        <div class="test-details">
+                            <strong>🧪 Prueba Realizada:</strong>
+                            <p style="margin-top: 8px;">{{ vuln.test_performed }}</p>
+                        </div>
+                        
+                        <div class="vuln-section">
+                            <div class="vuln-section-title">❌ Qué Falló</div>
+                            <div class="vuln-section-content">
+                                <p>{{ vuln.what_failed }}</p>
+                                {% if vuln.payload %}
+                                <p><strong>Payload Utilizado:</strong></p>
+                                <div class="code-block">{{ vuln.payload }}</div>
+                                {% endif %}
+                            </div>
+                        </div>
+                        
+                        <div class="vuln-section">
+                            <div class="vuln-section-title">⚠️ Impacto</div>
+                            <div class="vuln-section-content">
+                                <p>{{ vuln.impact }}</p>
+                                <p><strong>CVSS Score:</strong> {{ vuln.cvss_score }}/10</p>
+                            </div>
+                        </div>
+                        
+                        <div class="solution-box">
+                            <strong>✅ Solución Recomendada:</strong>
+                            <p style="margin-top: 8px;">{{ vuln.remediation }}</p>
+                        </div>
+                        
+                        <div class="evidence-box">
+                            <strong>📸 Evidencia:</strong>
+                            <p style="margin-top: 8px;">{{ vuln.evidence_name }}</p>
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            {% else %}
+                <p>✅ No se detectaron vulnerabilidades Backend/API.</p>
+            {% endif %}
+        </div>
+        
         <div class="section">
             <h2 class="section-title">💡 Recomendaciones Priorizadas</h2>
             {% for rec in recommendations %}
@@ -215,7 +357,6 @@ class ReportGenerator:
             {% endfor %}
         </div>
         
-        <!-- Conclusiones -->
         <div class="section">
             <h2 class="section-title">📝 Conclusiones</h2>
             <p>El análisis automatizado de seguridad ha completado exitosamente la evaluación de la aplicación web.</p>

@@ -58,6 +58,7 @@ class AIPentestAgent:
         logger.info(f"Timestamp: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
         
         start_time = datetime.now()
+        self.results['start_time'] = start_time  # Guardar para métricas
         
         try:
             # Crear carpeta de evidencias
@@ -441,21 +442,32 @@ class AIPentestAgent:
         """Fase de generación de reporte"""
         generator = ReportGenerator('reports')
         
-        report_data = {
-            **analysis,
-            'test_cases': test_cases,
-            'metrics': {
-                'total_tests': len(test_cases),
-                'duration': '0',
-                'pages_crawled': len(self.results.get('crawl', {}).get('visited_urls', []))
-            }
+        # Calcular métricas de ejecución
+        end_time = datetime.now()
+        start_time = self.results.get('start_time', end_time)
+        duration = (end_time - start_time).total_seconds()
+        
+        metrics = {
+            'execution_date': end_time.strftime('%Y-%m-%d'),
+            'start_time': start_time.strftime('%H:%M:%S'),
+            'end_time': end_time.strftime('%H:%M:%S'),
+            'execution_time': f"{int(duration // 60)} min {int(duration % 60)} seg",
+            'modules_tested': len(set([tc.get('category', 'UNKNOWN') for tc in test_cases])),
+            'screenshots': len([f for f in Path(self.evidence_folder).rglob('*.png')]) if self.evidence_folder else 0,
+            'total_tests': len(test_cases)
         }
         
-        report_path = generator.generate_report(report_data, self.target_url)
+        report_data = {
+            **analysis,
+            'test_cases': test_cases
+        }
         
-        logger.info(f"✅ Reporte generado: {report_path}")
+        reports = generator.generate_report(report_data, self.target_url, metrics)
         
-        return report_path
+        logger.info(f"✅ Reporte HTML generado: {reports['html']}")
+        logger.info(f"✅ Reporte PDF generado: {reports['pdf']}")
+        
+        return reports['html']  # Retornar HTML para compatibilidad
     
     def _cleanup(self):
         """Limpia recursos del navegador"""

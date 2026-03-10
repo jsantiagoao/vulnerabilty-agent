@@ -12,6 +12,7 @@ Sistema automatizado de pruebas de seguridad (pentesting) basado en IA para apli
 - ✅ Captura automática de evidencias
 - ✅ Análisis de vulnerabilidades con IA
 - ✅ Generación de reportes HTML profesionales
+- ✅ Generación de reportes PDF con gráficas
 - ✅ Score de seguridad y recomendaciones priorizadas
 - ✅ Decisión automática de despliegue a producción
 
@@ -139,9 +140,67 @@ Email SSO: tu-email@2bcore.com.mx
 Password SSO: ********
 ```
 
-## 📊 Reporte Generado
+## 📊 Reportes Generados
 
-El sistema genera un reporte HTML completo que incluye:
+El sistema genera **dos tipos de reportes** automáticamente:
+
+### 📄 Reporte HTML (Interactivo)
+Reporte web con diseño moderno y navegación interactiva
+
+### 📑 Reporte PDF (Profesional)
+Reporte imprimible con estructura completa:
+
+#### 1. Índice de Contenidos
+Navegación completa del documento
+
+#### 2. Resumen Ejecutivo y Score Cards
+- **Score de Ejecución**: Casos de prueba, vulnerabilidades, tiempo
+- **Score de Funcionamiento** (1-10): Estabilidad, Navegación, Consistencia
+- **Score de Seguridad** (1-10): Headers, XSS, Control de Acceso, Almacenamiento
+- **Score de UX** (1-10): Usabilidad, Claridad, Diseño Visual
+- Incluye gráficas visuales para cada score
+
+#### 3. Métricas de Ejecución
+- Fecha y hora de ejecución
+- Tiempo total
+- Módulos probados
+- Capturas de pantalla
+- URL del sistema
+
+#### 4. Análisis de Seguridad
+- **4.1 OWASP Top 10**: Vulnerabilidades clasificadas
+- **4.2 Pruebas Adicionales**: Otros hallazgos de seguridad
+
+#### 5. Recomendaciones Priorizadas
+- **Urgentes**: Críticas y Altas (acción inmediata)
+- **Planeación**: Medias (corto plazo)
+- **Futuras Implementaciones**: Bajas (mejoras futuras)
+
+#### 6. Conclusiones y Decisión de Despliegue
+- Tabla resumen de hallazgos
+- Decisión: ✅ APROBADO / ⚠️ PRECAUCIÓN / ❌ NO DESPLEGAR
+- Justificación detallada
+
+### 📥 Instalación de Dependencias PDF
+
+```bash
+# Opción 1: Script automático
+install_pdf_deps.bat
+
+# Opción 2: Manual
+pip install reportlab==4.0.7 Pillow==10.1.0 matplotlib==3.8.2
+```
+
+### 📁 Archivos Generados
+
+```
+reports/
+├── security_report.html    # Reporte HTML interactivo
+├── security_report.pdf     # Reporte PDF profesional
+├── func_chart.png          # Gráfica de funcionamiento
+├── sec_chart.png           # Gráfica de seguridad
+└── ux_chart.png            # Gráfica de UX
+```
 
 ### 1. Resumen Ejecutivo y Score Card
 - Security Score (0-100)
@@ -261,7 +320,7 @@ SEVERITY_LEVELS = {
 - [ ] Pruebas de APIs REST avanzadas
 - [ ] Integración con LangChain para análisis con LLM
 - [ ] Dashboard web en tiempo real
-- [ ] Exportación a PDF
+- [x] Exportación a PDF con gráficas
 - [ ] Integración con JIRA para tickets automáticos
 
 ## 🤝 Contribuciones
