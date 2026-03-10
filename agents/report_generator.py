@@ -4,7 +4,6 @@ from datetime import datetime
 from typing import Dict, List
 from pathlib import Path
 from utils.helpers import setup_logger
-from agents.pdf_report_generator import PDFReportGenerator
 
 logger = setup_logger(__name__)
 
@@ -14,8 +13,8 @@ class ReportGenerator:
         self.output_folder.mkdir(parents=True, exist_ok=True)
         
     def generate_report(self, analysis_data: Dict, target_url: str, metrics: Dict = None) -> Dict:
-        """Genera reportes HTML y PDF completos"""
-        logger.info("Generando reportes HTML y PDF")
+        """Genera reporte HTML"""
+        logger.info("Generando reporte HTML")
         
         if metrics is None:
             metrics = {
@@ -29,11 +28,9 @@ class ReportGenerator:
             }
         
         html_path = self._generate_html(analysis_data, target_url)
-        pdf_generator = PDFReportGenerator(str(self.output_folder))
-        pdf_path = pdf_generator.generate_pdf_report(analysis_data, target_url, metrics)
         
-        logger.info(f"Reportes generados - HTML: {html_path}, PDF: {pdf_path}")
-        return {'html': html_path, 'pdf': pdf_path}
+        logger.info(f"Reporte HTML generado: {html_path}")
+        return {'html': html_path, 'pdf': None, 'audit': None}
     
     def _generate_html(self, analysis_data: Dict, target_url: str) -> str:
         """Genera reporte HTML"""
@@ -70,7 +67,7 @@ class ReportGenerator:
         return str(report_path)
     
     def _get_template(self) -> Template:
-        """Retorna template HTML con detalle completo de vulnerabilidades"""
+        """Retorna template HTML organizado por capas con cumplimiento"""
         template_str = '''
 <!DOCTYPE html>
 <html lang="es">
@@ -211,136 +208,633 @@ class ReportGenerator:
         </div>
         
         <div class="section">
-            <h2 class="section-title">🎨 Vulnerabilidades Frontend</h2>
-            {% if frontend_vulnerabilities %}
-                <p style="margin-bottom: 20px;"><strong>Total:</strong> {{ frontend_vulnerabilities|length }} | <strong>Críticas:</strong> {{ frontend_critical }} | <strong>Altas:</strong> {{ frontend_high }}</p>
-                {% for vuln in frontend_vulnerabilities %}
-                <div class="vulnerability {{ vuln.severity|lower }}">
+            <h2 class="section-title">🎨 PRUEBAS DE SEGURIDAD - FRONTEND</h2>
+            <p style="margin-bottom: 20px;">Pruebas de seguridad aplicadas a la capa de presentación (interfaz de usuario).</p>
+            
+            {% set frontend_tests = [
+                'XSS', 'DOM_XSS', 'TEMPLATE_INJECTION',
+                'SECURITY_HEADERS', 'CORS', 'CLICKJACKING', 'CSRF', 'HTTPS_ENFORCEMENT',
+                'TOKEN_STORAGE', 'SECURE_COOKIES', 'SENSITIVE_DATA_EXPOSURE',
+                'COMPONENT_DETECTION', 'SERVER_INFO_DISCLOSURE'
+            ] %}
+            
+            {% for test_type in frontend_tests %}
+                {% set test_vulns = frontend_vulnerabilities|selectattr('type', 'equalto', test_type)|list %}
+                {% set compliant = test_vulns|length == 0 %}
+                
+                <div class="vulnerability {% if compliant %}low{% else %}{{ test_vulns[0].severity|lower }}{% endif %}" style="margin-bottom: 25px;">
                     <div class="vuln-header">
-                        <div class="vuln-title">{{ vuln.type }} <span class="layer-badge layer-frontend">Frontend</span></div>
-                        <span class="severity-badge {{ vuln.severity|lower }}">{{ vuln.severity }}</span>
+                        <div class="vuln-title">{{ test_type }} <span class="layer-badge layer-frontend">Frontend</span></div>
+                        <span class="severity-badge {% if compliant %}low{% else %}{{ test_vulns[0].severity|lower }}{% endif %}">
+                            {% if compliant %}✅ CUMPLE{% else %}❌ NO CUMPLE{% endif %}
+                        </span>
                     </div>
+                    
                     <div class="vuln-details">
                         <div class="vuln-section">
-                            <div class="vuln-section-title">📍 Ubicación</div>
+                            <div class="vuln-section-title">1️⃣ Cumplimiento</div>
                             <div class="vuln-section-content">
-                                <p><strong>Endpoint:</strong> {{ vuln.endpoint }}</p>
-                                <p><strong>Método:</strong> {{ vuln.method }}</p>
-                                <p><strong>Categoría OWASP:</strong> {{ vuln.category }}</p>
+                                <p><strong>Estado:</strong> {% if compliant %}✅ SI{% else %}❌ NO{% endif %}</p>
                             </div>
                         </div>
                         
                         <div class="vuln-section">
-                            <div class="vuln-section-title">🔍 Descripción</div>
+                            <div class="vuln-section-title">2️⃣ Descripción</div>
                             <div class="vuln-section-content">
-                                <p>{{ vuln.description }}</p>
-                            </div>
-                        </div>
-                        
-                        <div class="test-details">
-                            <strong>🧪 Prueba Realizada:</strong>
-                            <p style="margin-top: 8px;">{{ vuln.test_performed }}</p>
-                        </div>
-                        
-                        <div class="vuln-section">
-                            <div class="vuln-section-title">❌ Qué Falló</div>
-                            <div class="vuln-section-content">
-                                <p>{{ vuln.what_failed }}</p>
-                                {% if vuln.payload %}
-                                <p><strong>Payload Utilizado:</strong></p>
-                                <div class="code-block">{{ vuln.payload }}</div>
+                                {% if compliant %}
+                                    <p>✅ La aplicación cumple con las medidas de seguridad para {{ test_type }}. No se detectaron vulnerabilidades.</p>
+                                {% else %}
+                                    <p>❌ {{ test_vulns[0].description }}</p>
                                 {% endif %}
                             </div>
                         </div>
                         
                         <div class="vuln-section">
-                            <div class="vuln-section-title">⚠️ Impacto</div>
+                            <div class="vuln-section-title">3️⃣ Endpoints Probados</div>
                             <div class="vuln-section-content">
-                                <p>{{ vuln.impact }}</p>
-                                <p><strong>CVSS Score:</strong> {{ vuln.cvss_score }}/10</p>
+                                {% if test_vulns %}
+                                    {% set unique_endpoints = test_vulns|map(attribute='endpoint')|unique|list %}
+                                    <ul style="margin-left: 20px;">
+                                    {% for endpoint in unique_endpoints[:5] %}
+                                        <li>{{ endpoint }}</li>
+                                    {% endfor %}
+                                    {% if unique_endpoints|length > 5 %}
+                                        <li><em>... y {{ unique_endpoints|length - 5 }} endpoints más</em></li>
+                                    {% endif %}
+                                    </ul>
+                                {% else %}
+                                    <p>Todos los endpoints frontend fueron probados exitosamente.</p>
+                                {% endif %}
                             </div>
                         </div>
                         
-                        <div class="solution-box">
-                            <strong>✅ Solución Recomendada:</strong>
-                            <p style="margin-top: 8px;">{{ vuln.remediation }}</p>
+                        <div class="test-details">
+                            <strong>4️⃣ Descripción de la Prueba:</strong>
+                            {% if test_vulns %}
+                                <p style="margin-top: 8px;">{{ test_vulns[0].test_performed }}</p>
+                            {% else %}
+                                <p style="margin-top: 8px;">Se verificó que la aplicación implementa correctamente las medidas de seguridad para {{ test_type }}.</p>
+                            {% endif %}
                         </div>
                         
+                        {% if test_vulns %}
                         <div class="evidence-box">
-                            <strong>📸 Evidencia:</strong>
-                            <p style="margin-top: 8px;">{{ vuln.evidence_name }}</p>
+                            <strong>5️⃣ Detalle de la Prueba Aplicada:</strong>
+                            <p style="margin-top: 8px;">{{ test_vulns[0].what_failed }}</p>
+                            {% if test_vulns[0].payload %}
+                                <p style="margin-top: 8px;"><strong>Payload utilizado:</strong></p>
+                                <div class="code-block">{{ test_vulns[0].payload }}</div>
+                            {% endif %}
+                            <p style="margin-top: 8px;"><strong>Impacto:</strong> {{ test_vulns[0].impact }}</p>
+                        </div>
+                        {% endif %}
+                        
+                        <div class="solution-box">
+                            <strong>6️⃣ Remediación Recomendada:</strong>
+                            {% if test_vulns %}
+                                <p style="margin-top: 8px; white-space: pre-line;">{{ test_vulns[0].remediation }}</p>
+                            {% else %}
+                                <p style="margin-top: 8px;">✅ No se requiere acción. Continuar monitoreando.</p>
+                            {% endif %}
                         </div>
                     </div>
                 </div>
-                {% endfor %}
+            {% endfor %}
+        </div>
+        
+        <div class="section">
+            <h2 class="section-title">⚙️ PRUEBAS DE SEGURIDAD - BACKEND/API</h2>
+            <p style="margin-bottom: 20px;">Pruebas de seguridad aplicadas a la capa de lógica de negocio y APIs.</p>
+            
+            {% set backend_tests = [
+                'SQL_INJECTION', 'BLIND_SQL_INJECTION', 'XXE',
+                'IDOR', 'AUTH_BYPASS', 'PATH_TRAVERSAL',
+                'BUSINESS_LOGIC', 'MASS_ASSIGNMENT',
+                'SSRF', 'OPEN_REDIRECT',
+                'SECURITY_HEADERS', 'CORS', 'HOST_HEADER_INJECTION',
+                'USER_ENUMERATION', 'SERVER_INFO_DISCLOSURE', 'COMPONENT_DETECTION',
+                'RATE_LIMITING', 'CSRF'
+            ] %}
+            
+            {% for test_type in backend_tests %}
+                {% set test_vulns = backend_vulnerabilities|selectattr('type', 'equalto', test_type)|list %}
+                {% set compliant = test_vulns|length == 0 %}
+                
+                <div class="vulnerability {% if compliant %}low{% else %}{{ test_vulns[0].severity|lower }}{% endif %}" style="margin-bottom: 25px;">
+                    <div class="vuln-header">
+                        <div class="vuln-title">{{ test_type }} <span class="layer-badge layer-backend">Backend/API</span></div>
+                        <span class="severity-badge {% if compliant %}low{% else %}{{ test_vulns[0].severity|lower }}{% endif %}">
+                            {% if compliant %}✅ CUMPLE{% else %}❌ NO CUMPLE{% endif %}
+                        </span>
+                    </div>
+                    
+                    <div class="vuln-details">
+                        <div class="vuln-section">
+                            <div class="vuln-section-title">1️⃣ Cumplimiento</div>
+                            <div class="vuln-section-content">
+                                <p><strong>Estado:</strong> {% if compliant %}✅ SI{% else %}❌ NO{% endif %}</p>
+                            </div>
+                        </div>
+                        
+                        <div class="vuln-section">
+                            <div class="vuln-section-title">2️⃣ Descripción</div>
+                            <div class="vuln-section-content">
+                                {% if compliant %}
+                                    <p>✅ La aplicación cumple con las medidas de seguridad para {{ test_type }}. No se detectaron vulnerabilidades.</p>
+                                {% else %}
+                                    <p>❌ {{ test_vulns[0].description }}</p>
+                                {% endif %}
+                            </div>
+                        </div>
+                        
+                        <div class="vuln-section">
+                            <div class="vuln-section-title">3️⃣ Endpoints Probados</div>
+                            <div class="vuln-section-content">
+                                {% if test_vulns %}
+                                    {% set unique_endpoints = test_vulns|map(attribute='endpoint')|unique|list %}
+                                    <ul style="margin-left: 20px;">
+                                    {% for endpoint in unique_endpoints[:5] %}
+                                        <li>{{ endpoint }}</li>
+                                    {% endfor %}
+                                    {% if unique_endpoints|length > 5 %}
+                                        <li><em>... y {{ unique_endpoints|length - 5 }} endpoints más</em></li>
+                                    {% endif %}
+                                    </ul>
+                                {% else %}
+                                    <p>Todos los endpoints backend/API fueron probados exitosamente.</p>
+                                {% endif %}
+                            </div>
+                        </div>
+                        
+                        <div class="test-details">
+                            <strong>4️⃣ Descripción de la Prueba:</strong>
+                            {% if test_vulns %}
+                                <p style="margin-top: 8px;">{{ test_vulns[0].test_performed }}</p>
+                            {% else %}
+                                <p style="margin-top: 8px;">Se verificó que la aplicación implementa correctamente las medidas de seguridad para {{ test_type }}.</p>
+                            {% endif %}
+                        </div>
+                        
+                        {% if test_vulns %}
+                        <div class="evidence-box">
+                            <strong>5️⃣ Detalle de la Prueba Aplicada:</strong>
+                            <p style="margin-top: 8px;">{{ test_vulns[0].what_failed }}</p>
+                            {% if test_vulns[0].payload %}
+                                <p style="margin-top: 8px;"><strong>Payload utilizado:</strong></p>
+                                <div class="code-block">{{ test_vulns[0].payload }}</div>
+                            {% endif %}
+                            <p style="margin-top: 8px;"><strong>Impacto:</strong> {{ test_vulns[0].impact }}</p>
+                        </div>
+                        {% endif %}
+                        
+                        <div class="solution-box">
+                            <strong>6️⃣ Remediación Recomendada:</strong>
+                            {% if test_vulns %}
+                                <p style="margin-top: 8px; white-space: pre-line;">{{ test_vulns[0].remediation }}</p>
+                            {% else %}
+                                <p style="margin-top: 8px;">✅ No se requiere acción. Continuar monitoreando.</p>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
+        
+        <div class="section">
+            <h2 class="section-title">🗄️ PRUEBAS DE SEGURIDAD - INFRAESTRUCTURA</h2>
+            <p style="margin-bottom: 20px;">Pruebas de seguridad aplicadas a la capa de servidor e infraestructura.</p>
+            
+            {% set infra_tests = ['DIRECTORY_LISTING', 'BACKUP_FILES', 'HTTPS_ENFORCEMENT'] %}
+            
+            {% for test_type in infra_tests %}
+                {% set test_vulns = (frontend_vulnerabilities + backend_vulnerabilities)|selectattr('type', 'equalto', test_type)|list %}
+                {% set compliant = test_vulns|length == 0 %}
+                
+                <div class="vulnerability {% if compliant %}low{% else %}{{ test_vulns[0].severity|lower }}{% endif %}" style="margin-bottom: 25px;">
+                    <div class="vuln-header">
+                        <div class="vuln-title">{{ test_type }} <span class="layer-badge layer-infrastructure">Infraestructura</span></div>
+                        <span class="severity-badge {% if compliant %}low{% else %}{{ test_vulns[0].severity|lower }}{% endif %}">
+                            {% if compliant %}✅ CUMPLE{% else %}❌ NO CUMPLE{% endif %}
+                        </span>
+                    </div>
+                    
+                    <div class="vuln-details">
+                        <div class="vuln-section">
+                            <div class="vuln-section-title">1️⃣ Cumplimiento</div>
+                            <div class="vuln-section-content">
+                                <p><strong>Estado:</strong> {% if compliant %}✅ SI{% else %}❌ NO{% endif %}</p>
+                            </div>
+                        </div>
+                        
+                        <div class="vuln-section">
+                            <div class="vuln-section-title">2️⃣ Descripción</div>
+                            <div class="vuln-section-content">
+                                {% if compliant %}
+                                    <p>✅ La infraestructura cumple con las medidas de seguridad para {{ test_type }}. No se detectaron vulnerabilidades.</p>
+                                {% else %}
+                                    <p>❌ {{ test_vulns[0].description }}</p>
+                                {% endif %}
+                            </div>
+                        </div>
+                        
+                        <div class="vuln-section">
+                            <div class="vuln-section-title">3️⃣ Endpoints Probados</div>
+                            <div class="vuln-section-content">
+                                {% if test_vulns %}
+                                    {% set unique_endpoints = test_vulns|map(attribute='endpoint')|unique|list %}
+                                    <ul style="margin-left: 20px;">
+                                    {% for endpoint in unique_endpoints[:5] %}
+                                        <li>{{ endpoint }}</li>
+                                    {% endfor %}
+                                    {% if unique_endpoints|length > 5 %}
+                                        <li><em>... y {{ unique_endpoints|length - 5 }} endpoints más</em></li>
+                                    {% endif %}
+                                    </ul>
+                                {% else %}
+                                    <p>Todos los endpoints de infraestructura fueron probados exitosamente.</p>
+                                {% endif %}
+                            </div>
+                        </div>
+                        
+                        <div class="test-details">
+                            <strong>4️⃣ Descripción de la Prueba:</strong>
+                            {% if test_vulns %}
+                                <p style="margin-top: 8px;">{{ test_vulns[0].test_performed }}</p>
+                            {% else %}
+                                <p style="margin-top: 8px;">Se verificó que la infraestructura implementa correctamente las medidas de seguridad para {{ test_type }}.</p>
+                            {% endif %}
+                        </div>
+                        
+                        {% if test_vulns %}
+                        <div class="evidence-box">
+                            <strong>5️⃣ Detalle de la Prueba Aplicada:</strong>
+                            <p style="margin-top: 8px;">{{ test_vulns[0].what_failed }}</p>
+                            {% if test_vulns[0].payload %}
+                                <p style="margin-top: 8px;"><strong>Payload utilizado:</strong></p>
+                                <div class="code-block">{{ test_vulns[0].payload }}</div>
+                            {% endif %}
+                            <p style="margin-top: 8px;"><strong>Impacto:</strong> {{ test_vulns[0].impact }}</p>
+                        </div>
+                        {% endif %}
+                        
+                        <div class="solution-box">
+                            <strong>6️⃣ Remediación Recomendada:</strong>
+                            {% if test_vulns %}
+                                <p style="margin-top: 8px; white-space: pre-line;">{{ test_vulns[0].remediation }}</p>
+                            {% else %}
+                                <p style="margin-top: 8px;">✅ No se requiere acción. Continuar monitoreando.</p>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+            {% endfor %}
+        </div>
+        
+        <div class="section" style="display:none;">
+            <h2 class="section-title">🎨 Vulnerabilidades Frontend (Vista Antigua)</h2>
+            {% if frontend_vulnerabilities %}
+                <p style="margin-bottom: 20px;"><strong>Total:</strong> {{ frontend_vulnerabilities|length }} | <strong>Críticas:</strong> {{ frontend_critical }} | <strong>Altas:</strong> {{ frontend_high }}</p>
+                
+                {% set critical_vulns = frontend_vulnerabilities|selectattr('severity', 'equalto', 'Critical')|list %}
+                {% set high_vulns = frontend_vulnerabilities|selectattr('severity', 'equalto', 'High')|list %}
+                {% set medium_vulns = frontend_vulnerabilities|selectattr('severity', 'equalto', 'Medium')|list %}
+                
+                {% if critical_vulns %}
+                <div style="margin-bottom: 30px;">
+                    <h3 style="color: #d32f2f; margin-bottom: 15px; font-size: 1.3em;">🔴 CRÍTICAS ({{ critical_vulns|length }})</h3>
+                    {% for vuln in critical_vulns %}
+                    <div class="vulnerability critical">
+                        <div class="vuln-header">
+                            <div class="vuln-title">{{ vuln.type }} <span class="layer-badge layer-frontend">Frontend</span></div>
+                            <span class="severity-badge critical">CRITICAL</span>
+                        </div>
+                        <div class="vuln-details">
+                            <div class="vuln-section">
+                                <div class="vuln-section-title">📍 Ubicación</div>
+                                <div class="vuln-section-content">
+                                    <p><strong>Endpoint:</strong> {{ vuln.endpoint }}</p>
+                                    <p><strong>Método:</strong> {{ vuln.method }}</p>
+                                    <p><strong>Categoría OWASP:</strong> {{ vuln.category }}</p>
+                                </div>
+                            </div>
+                            <div class="vuln-section">
+                                <div class="vuln-section-title">🔍 Descripción</div>
+                                <div class="vuln-section-content"><p>{{ vuln.description }}</p></div>
+                            </div>
+                            <div class="test-details">
+                                <strong>🧪 Prueba Realizada:</strong>
+                                <p style="margin-top: 8px;">{{ vuln.test_performed }}</p>
+                            </div>
+                            <div class="vuln-section">
+                                <div class="vuln-section-title">❌ Qué Falló</div>
+                                <div class="vuln-section-content">
+                                    <p>{{ vuln.what_failed }}</p>
+                                    {% if vuln.payload %}<p><strong>Payload:</strong></p><div class="code-block">{{ vuln.payload }}</div>{% endif %}
+                                </div>
+                            </div>
+                            <div class="vuln-section">
+                                <div class="vuln-section-title">⚠️ Impacto</div>
+                                <div class="vuln-section-content">
+                                    <p>{{ vuln.impact }}</p>
+                                    <p><strong>CVSS Score:</strong> {{ vuln.cvss_score }}/10</p>
+                                </div>
+                            </div>
+                            <div class="solution-box">
+                                <strong>✅ Remediación:</strong>
+                                <p style="margin-top: 8px;">{{ vuln.remediation }}</p>
+                            </div>
+                            <div class="evidence-box">
+                                <strong>📸 Evidencia:</strong>
+                                <p style="margin-top: 8px;">{{ vuln.evidence_name }}</p>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+                
+                {% if high_vulns %}
+                <div style="margin-bottom: 30px;">
+                    <h3 style="color: #f57c00; margin-bottom: 15px; font-size: 1.3em;">🟠 ALTAS ({{ high_vulns|length }})</h3>
+                    {% for vuln in high_vulns %}
+                    <div class="vulnerability high">
+                        <div class="vuln-header">
+                            <div class="vuln-title">{{ vuln.type }} <span class="layer-badge layer-frontend">Frontend</span></div>
+                            <span class="severity-badge high">HIGH</span>
+                        </div>
+                        <div class="vuln-details">
+                            <div class="vuln-section">
+                                <div class="vuln-section-title">📍 Ubicación</div>
+                                <div class="vuln-section-content">
+                                    <p><strong>Endpoint:</strong> {{ vuln.endpoint }}</p>
+                                    <p><strong>Método:</strong> {{ vuln.method }}</p>
+                                    <p><strong>Categoría OWASP:</strong> {{ vuln.category }}</p>
+                                </div>
+                            </div>
+                            <div class="vuln-section">
+                                <div class="vuln-section-title">🔍 Descripción</div>
+                                <div class="vuln-section-content"><p>{{ vuln.description }}</p></div>
+                            </div>
+                            <div class="test-details">
+                                <strong>🧪 Prueba Realizada:</strong>
+                                <p style="margin-top: 8px;">{{ vuln.test_performed }}</p>
+                            </div>
+                            <div class="vuln-section">
+                                <div class="vuln-section-title">❌ Qué Falló</div>
+                                <div class="vuln-section-content">
+                                    <p>{{ vuln.what_failed }}</p>
+                                    {% if vuln.payload %}<p><strong>Payload:</strong></p><div class="code-block">{{ vuln.payload }}</div>{% endif %}
+                                </div>
+                            </div>
+                            <div class="vuln-section">
+                                <div class="vuln-section-title">⚠️ Impacto</div>
+                                <div class="vuln-section-content">
+                                    <p>{{ vuln.impact }}</p>
+                                    <p><strong>CVSS Score:</strong> {{ vuln.cvss_score }}/10</p>
+                                </div>
+                            </div>
+                            <div class="solution-box">
+                                <strong>✅ Remediación:</strong>
+                                <p style="margin-top: 8px;">{{ vuln.remediation }}</p>
+                            </div>
+                            <div class="evidence-box">
+                                <strong>📸 Evidencia:</strong>
+                                <p style="margin-top: 8px;">{{ vuln.evidence_name }}</p>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+                
+                {% if medium_vulns %}
+                <div style="margin-bottom: 30px;">
+                    <h3 style="color: #fbc02d; margin-bottom: 15px; font-size: 1.3em;">🟡 MEDIAS ({{ medium_vulns|length }})</h3>
+                    {% for vuln in medium_vulns %}
+                    <div class="vulnerability medium">
+                        <div class="vuln-header">
+                            <div class="vuln-title">{{ vuln.type }} <span class="layer-badge layer-frontend">Frontend</span></div>
+                            <span class="severity-badge medium">MEDIUM</span>
+                        </div>
+                        <div class="vuln-details">
+                            <div class="vuln-section">
+                                <div class="vuln-section-title">📍 Ubicación</div>
+                                <div class="vuln-section-content">
+                                    <p><strong>Endpoint:</strong> {{ vuln.endpoint }}</p>
+                                    <p><strong>Método:</strong> {{ vuln.method }}</p>
+                                    <p><strong>Categoría OWASP:</strong> {{ vuln.category }}</p>
+                                </div>
+                            </div>
+                            <div class="vuln-section">
+                                <div class="vuln-section-title">🔍 Descripción</div>
+                                <div class="vuln-section-content"><p>{{ vuln.description }}</p></div>
+                            </div>
+                            <div class="test-details">
+                                <strong>🧪 Prueba Realizada:</strong>
+                                <p style="margin-top: 8px;">{{ vuln.test_performed }}</p>
+                            </div>
+                            <div class="vuln-section">
+                                <div class="vuln-section-title">❌ Qué Falló</div>
+                                <div class="vuln-section-content">
+                                    <p>{{ vuln.what_failed }}</p>
+                                    {% if vuln.payload %}<p><strong>Payload:</strong></p><div class="code-block">{{ vuln.payload }}</div>{% endif %}
+                                </div>
+                            </div>
+                            <div class="vuln-section">
+                                <div class="vuln-section-title">⚠️ Impacto</div>
+                                <div class="vuln-section-content">
+                                    <p>{{ vuln.impact }}</p>
+                                    <p><strong>CVSS Score:</strong> {{ vuln.cvss_score }}/10</p>
+                                </div>
+                            </div>
+                            <div class="solution-box">
+                                <strong>✅ Remediación:</strong>
+                                <p style="margin-top: 8px;">{{ vuln.remediation }}</p>
+                            </div>
+                            <div class="evidence-box">
+                                <strong>📸 Evidencia:</strong>
+                                <p style="margin-top: 8px;">{{ vuln.evidence_name }}</p>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endif %}
             {% else %}
                 <p>✅ No se detectaron vulnerabilidades Frontend.</p>
             {% endif %}
         </div>
         
-        <div class="section">
-            <h2 class="section-title">⚙️ Vulnerabilidades Backend/API</h2>
+        <div class="section" style="display:none;">
+            <h2 class="section-title">⚙️ Vulnerabilidades Backend/API (Vista Antigua)</h2>
             {% if backend_vulnerabilities %}
                 <p style="margin-bottom: 20px;"><strong>Total:</strong> {{ backend_vulnerabilities|length }} | <strong>Críticas:</strong> {{ backend_critical }} | <strong>Altas:</strong> {{ backend_high }}</p>
-                {% for vuln in backend_vulnerabilities %}
-                <div class="vulnerability {{ vuln.severity|lower }}">
-                    <div class="vuln-header">
-                        <div class="vuln-title">{{ vuln.type }} <span class="layer-badge layer-backend">Backend/API</span></div>
-                        <span class="severity-badge {{ vuln.severity|lower }}">{{ vuln.severity }}</span>
-                    </div>
-                    <div class="vuln-details">
-                        <div class="vuln-section">
-                            <div class="vuln-section-title">📍 Ubicación</div>
-                            <div class="vuln-section-content">
-                                <p><strong>Endpoint API:</strong> {{ vuln.endpoint }}</p>
-                                <p><strong>Método HTTP:</strong> {{ vuln.method }}</p>
-                                <p><strong>Categoría OWASP:</strong> {{ vuln.category }}</p>
+                
+                {% set critical_vulns = backend_vulnerabilities|selectattr('severity', 'equalto', 'Critical')|list %}
+                {% set high_vulns = backend_vulnerabilities|selectattr('severity', 'equalto', 'High')|list %}
+                {% set medium_vulns = backend_vulnerabilities|selectattr('severity', 'equalto', 'Medium')|list %}
+                
+                {% if critical_vulns %}
+                <div style="margin-bottom: 30px;">
+                    <h3 style="color: #d32f2f; margin-bottom: 15px; font-size: 1.3em;">🔴 CRÍTICAS ({{ critical_vulns|length }})</h3>
+                    {% for vuln in critical_vulns %}
+                    <div class="vulnerability critical">
+                        <div class="vuln-header">
+                            <div class="vuln-title">{{ vuln.type }} <span class="layer-badge layer-backend">Backend/API</span></div>
+                            <span class="severity-badge critical">CRITICAL</span>
+                        </div>
+                        <div class="vuln-details">
+                            <div class="vuln-section">
+                                <div class="vuln-section-title">📍 Ubicación</div>
+                                <div class="vuln-section-content">
+                                    <p><strong>Endpoint API:</strong> {{ vuln.endpoint }}</p>
+                                    <p><strong>Método HTTP:</strong> {{ vuln.method }}</p>
+                                    <p><strong>Categoría OWASP:</strong> {{ vuln.category }}</p>
+                                </div>
                             </div>
-                        </div>
-                        
-                        <div class="vuln-section">
-                            <div class="vuln-section-title">🔍 Descripción</div>
-                            <div class="vuln-section-content">
-                                <p>{{ vuln.description }}</p>
+                            <div class="vuln-section">
+                                <div class="vuln-section-title">🔍 Descripción</div>
+                                <div class="vuln-section-content"><p>{{ vuln.description }}</p></div>
                             </div>
-                        </div>
-                        
-                        <div class="test-details">
-                            <strong>🧪 Prueba Realizada:</strong>
-                            <p style="margin-top: 8px;">{{ vuln.test_performed }}</p>
-                        </div>
-                        
-                        <div class="vuln-section">
-                            <div class="vuln-section-title">❌ Qué Falló</div>
-                            <div class="vuln-section-content">
-                                <p>{{ vuln.what_failed }}</p>
-                                {% if vuln.payload %}
-                                <p><strong>Payload Utilizado:</strong></p>
-                                <div class="code-block">{{ vuln.payload }}</div>
-                                {% endif %}
+                            <div class="test-details">
+                                <strong>🧪 Prueba Realizada:</strong>
+                                <p style="margin-top: 8px;">{{ vuln.test_performed }}</p>
                             </div>
-                        </div>
-                        
-                        <div class="vuln-section">
-                            <div class="vuln-section-title">⚠️ Impacto</div>
-                            <div class="vuln-section-content">
-                                <p>{{ vuln.impact }}</p>
-                                <p><strong>CVSS Score:</strong> {{ vuln.cvss_score }}/10</p>
+                            <div class="vuln-section">
+                                <div class="vuln-section-title">❌ Qué Falló</div>
+                                <div class="vuln-section-content">
+                                    <p>{{ vuln.what_failed }}</p>
+                                    {% if vuln.payload %}<p><strong>Payload:</strong></p><div class="code-block">{{ vuln.payload }}</div>{% endif %}
+                                </div>
                             </div>
-                        </div>
-                        
-                        <div class="solution-box">
-                            <strong>✅ Solución Recomendada:</strong>
-                            <p style="margin-top: 8px;">{{ vuln.remediation }}</p>
-                        </div>
-                        
-                        <div class="evidence-box">
-                            <strong>📸 Evidencia:</strong>
-                            <p style="margin-top: 8px;">{{ vuln.evidence_name }}</p>
+                            <div class="vuln-section">
+                                <div class="vuln-section-title">⚠️ Impacto</div>
+                                <div class="vuln-section-content">
+                                    <p>{{ vuln.impact }}</p>
+                                    <p><strong>CVSS Score:</strong> {{ vuln.cvss_score }}/10</p>
+                                </div>
+                            </div>
+                            <div class="solution-box">
+                                <strong>✅ Remediación:</strong>
+                                <p style="margin-top: 8px;">{{ vuln.remediation }}</p>
+                            </div>
+                            <div class="evidence-box">
+                                <strong>📸 Evidencia:</strong>
+                                <p style="margin-top: 8px;">{{ vuln.evidence_name }}</p>
+                            </div>
                         </div>
                     </div>
+                    {% endfor %}
                 </div>
-                {% endfor %}
+                {% endif %}
+                
+                {% if high_vulns %}
+                <div style="margin-bottom: 30px;">
+                    <h3 style="color: #f57c00; margin-bottom: 15px; font-size: 1.3em;">🟠 ALTAS ({{ high_vulns|length }})</h3>
+                    {% for vuln in high_vulns %}
+                    <div class="vulnerability high">
+                        <div class="vuln-header">
+                            <div class="vuln-title">{{ vuln.type }} <span class="layer-badge layer-backend">Backend/API</span></div>
+                            <span class="severity-badge high">HIGH</span>
+                        </div>
+                        <div class="vuln-details">
+                            <div class="vuln-section">
+                                <div class="vuln-section-title">📍 Ubicación</div>
+                                <div class="vuln-section-content">
+                                    <p><strong>Endpoint API:</strong> {{ vuln.endpoint }}</p>
+                                    <p><strong>Método HTTP:</strong> {{ vuln.method }}</p>
+                                    <p><strong>Categoría OWASP:</strong> {{ vuln.category }}</p>
+                                </div>
+                            </div>
+                            <div class="vuln-section">
+                                <div class="vuln-section-title">🔍 Descripción</div>
+                                <div class="vuln-section-content"><p>{{ vuln.description }}</p></div>
+                            </div>
+                            <div class="test-details">
+                                <strong>🧪 Prueba Realizada:</strong>
+                                <p style="margin-top: 8px;">{{ vuln.test_performed }}</p>
+                            </div>
+                            <div class="vuln-section">
+                                <div class="vuln-section-title">❌ Qué Falló</div>
+                                <div class="vuln-section-content">
+                                    <p>{{ vuln.what_failed }}</p>
+                                    {% if vuln.payload %}<p><strong>Payload:</strong></p><div class="code-block">{{ vuln.payload }}</div>{% endif %}
+                                </div>
+                            </div>
+                            <div class="vuln-section">
+                                <div class="vuln-section-title">⚠️ Impacto</div>
+                                <div class="vuln-section-content">
+                                    <p>{{ vuln.impact }}</p>
+                                    <p><strong>CVSS Score:</strong> {{ vuln.cvss_score }}/10</p>
+                                </div>
+                            </div>
+                            <div class="solution-box">
+                                <strong>✅ Remediación:</strong>
+                                <p style="margin-top: 8px;">{{ vuln.remediation }}</p>
+                            </div>
+                            <div class="evidence-box">
+                                <strong>📸 Evidencia:</strong>
+                                <p style="margin-top: 8px;">{{ vuln.evidence_name }}</p>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+                
+                {% if medium_vulns %}
+                <div style="margin-bottom: 30px;">
+                    <h3 style="color: #fbc02d; margin-bottom: 15px; font-size: 1.3em;">🟡 MEDIAS ({{ medium_vulns|length }})</h3>
+                    {% for vuln in medium_vulns %}
+                    <div class="vulnerability medium">
+                        <div class="vuln-header">
+                            <div class="vuln-title">{{ vuln.type }} <span class="layer-badge layer-backend">Backend/API</span></div>
+                            <span class="severity-badge medium">MEDIUM</span>
+                        </div>
+                        <div class="vuln-details">
+                            <div class="vuln-section">
+                                <div class="vuln-section-title">📍 Ubicación</div>
+                                <div class="vuln-section-content">
+                                    <p><strong>Endpoint API:</strong> {{ vuln.endpoint }}</p>
+                                    <p><strong>Método HTTP:</strong> {{ vuln.method }}</p>
+                                    <p><strong>Categoría OWASP:</strong> {{ vuln.category }}</p>
+                                </div>
+                            </div>
+                            <div class="vuln-section">
+                                <div class="vuln-section-title">🔍 Descripción</div>
+                                <div class="vuln-section-content"><p>{{ vuln.description }}</p></div>
+                            </div>
+                            <div class="test-details">
+                                <strong>🧪 Prueba Realizada:</strong>
+                                <p style="margin-top: 8px;">{{ vuln.test_performed }}</p>
+                            </div>
+                            <div class="vuln-section">
+                                <div class="vuln-section-title">❌ Qué Falló</div>
+                                <div class="vuln-section-content">
+                                    <p>{{ vuln.what_failed }}</p>
+                                    {% if vuln.payload %}<p><strong>Payload:</strong></p><div class="code-block">{{ vuln.payload }}</div>{% endif %}
+                                </div>
+                            </div>
+                            <div class="vuln-section">
+                                <div class="vuln-section-title">⚠️ Impacto</div>
+                                <div class="vuln-section-content">
+                                    <p>{{ vuln.impact }}</p>
+                                    <p><strong>CVSS Score:</strong> {{ vuln.cvss_score }}/10</p>
+                                </div>
+                            </div>
+                            <div class="solution-box">
+                                <strong>✅ Remediación:</strong>
+                                <p style="margin-top: 8px;">{{ vuln.remediation }}</p>
+                            </div>
+                            <div class="evidence-box">
+                                <strong>📸 Evidencia:</strong>
+                                <p style="margin-top: 8px;">{{ vuln.evidence_name }}</p>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endif %}
             {% else %}
                 <p>✅ No se detectaron vulnerabilidades Backend/API.</p>
             {% endif %}

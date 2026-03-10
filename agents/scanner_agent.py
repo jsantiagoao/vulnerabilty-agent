@@ -54,6 +54,12 @@ class SecurityScannerAgent:
         """Ejecuta una prueba individual"""
         test_type = test['type']
         
+        # Asegurar que el test tenga método y endpoint
+        if 'method' not in test:
+            test['method'] = 'GET'
+        if 'target' not in test:
+            test['target'] = test.get('endpoint', '')
+        
         if test_type == 'XSS':
             return self._test_xss(test)
         elif test_type == 'SQL_INJECTION':
@@ -106,6 +112,10 @@ class SecurityScannerAgent:
             return self._test_mass_assignment(test)
         elif test_type == 'HTTPS_ENFORCEMENT':
             return self._test_https_enforcement(test)
+        elif test_type == 'DOM_XSS':
+            return self._test_dom_xss(test)
+        elif test_type == 'TEMPLATE_INJECTION':
+            return self._test_template_injection(test)
         else:
             return self._generic_test(test)
     
@@ -734,5 +744,52 @@ class SecurityScannerAgent:
                 }
             else:
                 return {'test': test, 'status': 'SAFE', 'vulnerable': False}
+        except Exception as e:
+            return {'test': test, 'status': 'ERROR', 'error': str(e), 'vulnerable': False}
+    
+    def _test_dom_xss(self, test: Dict) -> Dict:
+        """Prueba DOM-based XSS"""
+        try:
+            # Inyectar detector de XSS
+            self.page.add_init_script("""
+                window.xssDetected = false;
+                const originalAlert = window.alert;
+                window.alert = function() { 
+                    window.xssDetected = true;
+                };
+            """)
+            
+            test_url = f"{test['target']}{test.get('payload', '#<img src=x onerror=alert(1)>')}"
+            self.page.goto(test_url, timeout=10000, wait_until='domcontentloaded')
+            self.page.wait_for_timeout(1000)
+            
+            xss_executed = self.page.evaluate("() => window.xssDetected")
+            
+            return {
+                'test': test,
+                'status': 'VULNERABLE' if xss_executed else 'SAFE',
+                'vulnerable': xss_executed
+            }
+        except Exception as e:
+            return {'test': test, 'status': 'ERROR', 'error': str(e), 'vulnerable': False}
+    
+    def _test_template_injection(self, test: Dict) -> Dict:
+        """Prueba Template Injection"""
+        try:
+            response = self._make_request(
+                'GET',
+                test['target'],
+                params={test.get('field', 'q'): test.get('payload', '{{7*7}}')}
+            )
+            
+            # Verificar si se evaluó la expresión (7*7 = 49)
+            vulnerable = '49' in response.text and '{{' not in response.text
+            
+            return {
+                'test': test,
+                'status': 'VULNERABLE' if vulnerable else 'SAFE',
+                'response_code': response.status_code,
+                'vulnerable': vulnerable
+            }
         except Exception as e:
             return {'test': test, 'status': 'ERROR', 'error': str(e), 'vulnerable': False}

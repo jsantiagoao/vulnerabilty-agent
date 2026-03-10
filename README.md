@@ -350,3 +350,81 @@ Para soporte o preguntas:
 ---
 
 **⚠️ Disclaimer**: Este sistema es una herramienta de seguridad. El uso indebido puede ser ilegal. Úsalo solo en sistemas autorizados.
+
+
+
+🔒 Pruebas de Seguridad por Capa
+🎨 FRONTEND (13 pruebas)
+XSS - Cross-Site Scripting
+
+DOM_XSS - DOM-based XSS
+
+TEMPLATE_INJECTION - Template Injection
+
+CLICKJACKING - Clickjacking Protection
+
+CSRF - Cross-Site Request Forgery
+
+COMPONENT_DETECTION - Vulnerable Components
+
+SENSITIVE_DATA_EXPOSURE - Sensitive Data Exposure
+
+TOKEN_STORAGE - Insecure Token Storage
+
+SECURE_COOKIES - Secure Cookies
+
+DIRECTORY_LISTING - Directory Listing
+
+BACKUP_FILES - Backup Files
+
+SERVER_INFO_DISCLOSURE - Server Info Disclosure
+
+HTTPS_ENFORCEMENT - HTTPS Enforcement
+
+⚙️ BACKEND (19 pruebas)
+SQL_INJECTION - SQL Injection
+
+BLIND_SQL_INJECTION - Blind SQL Injection
+
+XSS - Cross-Site Scripting
+
+IDOR - Insecure Direct Object Reference
+
+AUTH_BYPASS - Authentication Bypass
+
+PATH_TRAVERSAL - Path Traversal
+
+BUSINESS_LOGIC - Business Logic Flaws
+
+MASS_ASSIGNMENT - Mass Assignment
+
+SSRF - Server-Side Request Forgery
+
+OPEN_REDIRECT - Open Redirect
+
+SECURITY_HEADERS - Security Headers
+
+CORS - CORS Misconfiguration
+
+HOST_HEADER_INJECTION - Host Header Injection
+
+USER_ENUMERATION - User Enumeration
+
+SERVER_INFO_DISCLOSURE - Server Info Disclosure
+
+COMPONENT_DETECTION - Vulnerable Components
+
+RATE_LIMITING - Rate Limiting
+
+CSRF - Cross-Site Request Forgery
+
+XXE - XML External Entity
+
+🏗️ INFRAESTRUCTURA (3 pruebas)
+DIRECTORY_LISTING - Directory Listing
+
+BACKUP_FILES - Backup Files
+
+HTTPS_ENFORCEMENT - HTTPS Enforcement
+
+Total: 35 tipos de pruebas únicas

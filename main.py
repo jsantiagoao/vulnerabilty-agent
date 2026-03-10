@@ -21,13 +21,14 @@ sys.path.insert(0, str(Path(__file__).parent))
 from agents.login_agent import LoginAgent
 from agents.crawler_agent import CrawlerAgent
 from agents.api_discovery_agent import APIDiscoveryAgent
-from agents.test_generator import SecurityTestGenerator
 from agents.scanner_agent import SecurityScannerAgent
 from agents.evidence_collector import EvidenceCollector
 from agents.vulnerability_analyzer import VulnerabilityAnalyzer
 from agents.report_generator import ReportGenerator
 from agents.aggressive_crawler import AggressiveCrawler
-from agents.frontend_tester import FrontendSecurityTester
+from agents.traffic_interceptor import TrafficInterceptor
+from agents.api_test_generator import APITestGenerator
+from agents.vulnerability_mapper import VulnerabilityMapper
 from config.settings import SSO_CONFIG, BROWSER_CONFIG, CRAWLER_CONFIG
 from utils.helpers import setup_logger, create_evidence_folder
 
@@ -48,6 +49,7 @@ class AIPentestAgent:
         self.browser = None
         self.context = None
         self.page = None
+        self.traffic_interceptor = None
         
     def run(self):
         """Ejecuta el flujo completo de pentesting"""
@@ -65,11 +67,20 @@ class AIPentestAgent:
             self.evidence_folder = create_evidence_folder('evidence', self.target_url)
             logger.info(f"📁 Carpeta de evidencias: {self.evidence_folder}")
             
+            # Fase 0: Iniciar interceptación de tráfico
+            logger.info("\n" + "="*80)
+            logger.info("FASE 0: INICIAR INTERCEPTACIÓN DE TRÁFICO")
+            logger.info("="*80)
+            
             # Fase 1: Autenticación SSO
             logger.info("\n" + "="*80)
             logger.info("FASE 1: AUTENTICACIÓN SSO MICROSOFT")
             logger.info("="*80)
             auth_result = self._authenticate()
+            
+            # Iniciar interceptor después de autenticación
+            self.traffic_interceptor = TrafficInterceptor(self.page, self.evidence_folder)
+            self.traffic_interceptor.start_interception()
             
             if not auth_result.get('success'):
                 logger.error("❌ Error en autenticación. Abortando análisis.")
@@ -80,12 +91,6 @@ class AIPentestAgent:
             logger.info("FASE 2: CRAWLING Y DESCUBRIMIENTO")
             logger.info("="*80)
             crawl_data = self._crawl_application(auth_result)
-            
-            # Fase 2.5: Pruebas de Frontend
-            logger.info("\n" + "="*80)
-            logger.info("FASE 2.5: PRUEBAS DE SEGURIDAD FRONTEND")
-            logger.info("="*80)
-            frontend_results = self._test_frontend_pages(auth_result, crawl_data)
             
             # Fase 3: Descubrimiento de APIs
             logger.info("\n" + "="*80)
@@ -109,7 +114,7 @@ class AIPentestAgent:
             logger.info("\n" + "="*80)
             logger.info("FASE 6: ANÁLISIS DE VULNERABILIDADES")
             logger.info("="*80)
-            analysis = self._analyze_vulnerabilities(scan_results, frontend_results)
+            analysis = self._analyze_vulnerabilities(scan_results)
             
             # Fase 7: Generación de Reporte
             logger.info("\n" + "="*80)
@@ -245,51 +250,24 @@ class AIPentestAgent:
             crawl_data = crawler.crawl()
             logger.info(f"✅ Crawling completado: {crawl_data['total_pages']} páginas visitadas")
             logger.info(f"📝 Formularios encontrados: {len(crawl_data['forms'])}")
+            
+            # Capturar snapshots de páginas
+            if self.traffic_interceptor:
+                for url in crawl_data.get('visited_urls', [])[:10]:
+                    try:
+                        page.goto(url, timeout=30000)
+                        time.sleep(1)
+                        self.traffic_interceptor.capture_page_snapshot(url)
+                    except:
+                        pass
         
         self.results['crawl'] = crawl_data
         return crawl_data
     
     def _test_frontend_pages(self, auth_result, crawl_data):
-        """Fase de pruebas de frontend"""
-        page = auth_result.get('page')
-        frontend_tester = FrontendSecurityTester(page)
-        
-        all_frontend_vulns = []
-        visited_urls = crawl_data.get('visited_urls', [])
-        
-        # Filtrar solo URLs de páginas (no APIs)
-        frontend_urls = []
-        for url in visited_urls:
-            # Excluir URLs de API
-            if isinstance(url, str) and '/api/' not in url and not url.startswith('POST') and not url.startswith('GET'):
-                frontend_urls.append(url)
-        
-        if not frontend_urls:
-            logger.warning("No se encontraron URLs de frontend para probar")
-            return []
-        
-        logger.info(f"Probando seguridad frontend en {len(frontend_urls)} páginas")
-        
-        for url in frontend_urls[:10]:  # Limitar a 10 páginas
-            try:
-                logger.info(f"  Probando: {url}")
-                page.goto(url, timeout=30000)
-                time.sleep(1)
-                
-                # Ejecutar todas las pruebas frontend
-                vulns = frontend_tester.run_all_tests(url)
-                
-                if vulns:
-                    all_frontend_vulns.extend(vulns)
-                    
-            except Exception as e:
-                logger.warning(f"Error probando frontend en {url}: {str(e)}")
-                continue
-        
-        logger.info(f"✅ Pruebas frontend completadas: {len(all_frontend_vulns)} vulnerabilidades encontradas")
-        
-        self.results['frontend_vulnerabilities'] = all_frontend_vulns
-        return all_frontend_vulns
+        """Método deprecado - Las pruebas frontend ahora se ejecutan en scanner_agent"""
+        logger.info("⚠️  Método deprecado: Las pruebas frontend están integradas en _get_frontend_additional_tests()")
+        return []
     
     def _discover_apis(self, auth_result):
         """Fase de descubrimiento de APIs"""
@@ -342,74 +320,222 @@ class AIPentestAgent:
         return api_data
     
     def _generate_tests(self, crawl_data, api_data):
-        """Fase de generación de pruebas"""
-        generator = SecurityTestGenerator()
+        """Fase de generacion de pruebas"""
+        backend_tests = []
+        frontend_tests = []
         
-        test_cases = generator.generate_tests(
-            endpoints=crawl_data.get('visited_urls', []),
-            forms=crawl_data.get('forms', []),
-            apis=api_data.get('api_calls', [])
-        )
+        traffic_log_path = Path(self.evidence_folder) / 'traffic_log.json'
         
-        # Agregar pruebas adicionales
-        additional_tests = generator.generate_additional_tests(self.target_url)
-        test_cases.extend(additional_tests)
+        # BACKEND: Pruebas para APIs capturadas
+        if traffic_log_path.exists():
+            logger.info("Generando pruebas para APIs (Backend)")
+            api_gen = APITestGenerator(str(traffic_log_path))
+            backend_tests = api_gen.generate_api_tests()
+            logger.info(f"OK {len(backend_tests)} pruebas Backend generadas")
         
-        logger.info(f"✅ Casos de prueba generados: {len(test_cases)}")
+        # FRONTEND: Pruebas para rutas visitadas (sin /api/)
+        visited_urls = crawl_data.get('visited_urls', [])
+        frontend_urls = [url for url in visited_urls if isinstance(url, str) and '/api/' not in url]
+        
+        if frontend_urls:
+            logger.info(f"Generando pruebas para Frontend ({len(frontend_urls)} rutas)")
+            for url in frontend_urls:
+                frontend_tests.append({
+                    'type': 'SECURITY_HEADERS',
+                    'category': 'A05:2021 - Security Misconfiguration',
+                    'target': url,
+                    'method': 'GET',
+                    'severity': 'Medium',
+                    'layer': 'frontend'
+                })
+                frontend_tests.append({
+                    'type': 'CORS',
+                    'category': 'A05:2021 - Security Misconfiguration',
+                    'target': url,
+                    'method': 'OPTIONS',
+                    'severity': 'Medium',
+                    'layer': 'frontend'
+                })
+            logger.info(f"OK {len(frontend_tests)} pruebas Frontend generadas")
+        
+        test_cases = backend_tests + frontend_tests
+        
+        unique_tests = {}
+        for test in test_cases:
+            key = f"{test.get('type')}_{test.get('target')}_{test.get('field', '')}"
+            if key not in unique_tests:
+                unique_tests[key] = test
+        
+        test_cases = list(unique_tests.values())
+        logger.info(f"OK Total pruebas: {len(test_cases)} ({len(backend_tests)} Backend + {len(frontend_tests)} Frontend)")
         
         self.results['test_cases'] = test_cases
         return test_cases
     
     def _execute_scans(self, auth_result, test_cases):
-        """Fase de ejecución de escaneos"""
         page = auth_result.get('page')
+        
+        frontend_tests = [t for t in test_cases if '/api/' not in t.get('target', '')]
+        backend_tests = [t for t in test_cases if '/api/' in t.get('target', '')]
+        
+        frontend_tests.extend(self._get_frontend_additional_tests())
+        backend_tests.extend(self._get_backend_additional_tests())
+        
+        # Agregar pruebas de infraestructura
+        infra_tests = self._get_infrastructure_tests()
+        
+        all_tests = frontend_tests + backend_tests + infra_tests
         
         scanner = SecurityScannerAgent(page, auth_result['cookies'])
         evidence_collector = EvidenceCollector(self.evidence_folder, page)
         
-        scan_results = scanner.execute_tests(test_cases)
+        scan_results = scanner.execute_tests(all_tests)
         
-        # Recolectar evidencias
         for i, result in enumerate(scan_results):
             if result.get('vulnerable'):
-                evidence = evidence_collector.collect_evidence(result, test_cases[i])
-                result['evidence'] = evidence
+                try:
+                    evidence = evidence_collector.collect_evidence(result, all_tests[i])
+                    result['evidence'] = evidence
+                except:
+                    pass
         
         evidence_collector.save_summary(scan_results)
         
-        logger.info(f"✅ Escaneo completado: {len(scan_results)} pruebas ejecutadas")
+        logger.info(f"OK Escaneo: {len(frontend_tests)} Frontend + {len(backend_tests)} Backend + {len(infra_tests)} Infraestructura = {len(all_tests)} total")
         
         self.results['scan_results'] = scan_results
         return scan_results
     
-    def _analyze_vulnerabilities(self, scan_results, frontend_results=[]):
+    def _get_frontend_additional_tests(self):
+        visited_urls = self.results.get('crawl', {}).get('visited_urls', [])
+        frontend_urls = [url for url in visited_urls if isinstance(url, str) and '/api/' not in url]
+        
+        tests = []
+        # Probar TODAS las URLs frontend encontradas (sin límite)
+        for url in frontend_urls:
+            tests.extend([
+                {'type': 'XSS', 'target': url, 'method': 'GET', 'field': 'q', 'payload': '<script>alert(1)</script>', 'layer': 'frontend'},
+                {'type': 'DOM_XSS', 'target': url, 'method': 'GET', 'field': 'q', 'payload': '#<img src=x onerror=alert(1)>', 'layer': 'frontend'},
+                {'type': 'TEMPLATE_INJECTION', 'target': url, 'method': 'GET', 'field': 'q', 'payload': '{{7*7}}', 'layer': 'frontend'},
+                {'type': 'CLICKJACKING', 'target': url, 'method': 'GET', 'layer': 'frontend'},
+                {'type': 'CSRF', 'target': url, 'method': 'GET', 'layer': 'frontend'},
+                {'type': 'COMPONENT_DETECTION', 'target': url, 'method': 'GET', 'layer': 'frontend'},
+                {'type': 'SENSITIVE_DATA_EXPOSURE', 'target': url, 'method': 'GET', 'layer': 'frontend'},
+                {'type': 'TOKEN_STORAGE', 'target': url, 'method': 'GET', 'layer': 'frontend'},
+                {'type': 'SECURE_COOKIES', 'target': url, 'method': 'GET', 'layer': 'frontend'},
+                {'type': 'DIRECTORY_LISTING', 'target': url, 'method': 'GET', 'layer': 'frontend'},
+                {'type': 'BACKUP_FILES', 'target': url, 'method': 'GET', 'layer': 'frontend'},
+                {'type': 'SERVER_INFO_DISCLOSURE', 'target': url, 'method': 'GET', 'layer': 'frontend'},
+                {'type': 'HTTPS_ENFORCEMENT', 'target': url, 'method': 'GET', 'layer': 'frontend'}
+            ])
+        
+        logger.info(f"OK {len(tests)} pruebas frontend generadas para {len(frontend_urls)} URLs")
+        return tests
+    
+    def _get_backend_additional_tests(self):
+        # Intentar cargar desde communication_inventory.json primero
+        inventory_path = Path(self.evidence_folder) / 'communication_inventory.json'
+        
+        if inventory_path.exists():
+            import json
+            with open(inventory_path, 'r', encoding='utf-8') as f:
+                inventory = json.load(f)
+            
+            # Usar endpoints únicos del inventario
+            endpoints_dict = inventory.get('endpoints', {})
+            api_calls = []
+            for key, endpoint_data in endpoints_dict.items():
+                if '/api/' in endpoint_data['url']:
+                    api_calls.append({
+                        'url': endpoint_data['url'],
+                        'method': endpoint_data['method'],
+                        'calls': endpoint_data['calls']  # Frecuencia de uso
+                    })
+            
+            logger.info(f"📋 Usando inventario: {len(api_calls)} APIs únicas")
+        else:
+            # Fallback: usar api_data
+            api_data = self.results.get('apis', {})
+            api_calls = api_data.get('api_calls', [])
+            logger.info(f"📋 Usando api_data: {len(api_calls)} APIs")
+        
+        tests = []
+        # Probar TODAS las APIs encontradas (sin límite de 5)
+        for api in api_calls:
+            url = api.get('url', '')
+            method = api.get('method', 'GET')
+            
+            tests.extend([
+                {'type': 'SQL_INJECTION', 'target': url, 'method': method, 'field': 'id', 'payload': "1' OR '1'='1", 'layer': 'backend'},
+                {'type': 'BLIND_SQL_INJECTION', 'target': url, 'method': method, 'payload': {'true': "1' AND '1'='1", 'false': "1' AND '1'='2"}, 'field': 'id', 'layer': 'backend'},
+                {'type': 'XSS', 'target': url, 'method': method, 'field': 'q', 'payload': '<script>alert(1)</script>', 'layer': 'backend'},
+                {'type': 'IDOR', 'target': url, 'method': method, 'layer': 'backend'},
+                {'type': 'AUTH_BYPASS', 'target': url, 'method': method, 'layer': 'backend'},
+                {'type': 'PATH_TRAVERSAL', 'target': url, 'method': method, 'field': 'file', 'payload': '../../../etc/passwd', 'layer': 'backend'},
+                {'type': 'BUSINESS_LOGIC', 'target': url, 'method': method, 'payload': {'amount': -1000}, 'layer': 'backend'},
+                {'type': 'MASS_ASSIGNMENT', 'target': url, 'method': method, 'payload': {'role': 'admin', 'isAdmin': True}, 'layer': 'backend'},
+                {'type': 'SSRF', 'target': url, 'method': method, 'field': 'url', 'layer': 'backend'},
+                {'type': 'OPEN_REDIRECT', 'target': url, 'method': method, 'field': 'redirect', 'payload': 'http://evil.com', 'layer': 'backend'},
+                {'type': 'SECURITY_HEADERS', 'target': url, 'method': method, 'layer': 'backend'},
+                {'type': 'CORS', 'target': url, 'method': 'OPTIONS', 'layer': 'backend'},
+                {'type': 'HOST_HEADER_INJECTION', 'target': url, 'method': method, 'payload': 'evil.com', 'layer': 'backend'},
+                {'type': 'USER_ENUMERATION', 'target': url, 'method': method, 'layer': 'backend'},
+                {'type': 'SERVER_INFO_DISCLOSURE', 'target': url, 'method': method, 'layer': 'backend'},
+                {'type': 'COMPONENT_DETECTION', 'target': url, 'method': method, 'layer': 'backend'},
+                {'type': 'RATE_LIMITING', 'target': url, 'method': method, 'layer': 'backend'},
+                {'type': 'CSRF', 'target': url, 'method': method, 'layer': 'backend'},
+                {'type': 'XXE', 'target': url, 'method': 'POST', 'payload': '<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><foo>&xxe;</foo>', 'layer': 'backend'}
+            ])
+        return tests
+    
+    def _get_infrastructure_tests(self):
+        """Genera pruebas de infraestructura para todas las URLs base"""
+        visited_urls = self.results.get('crawl', {}).get('visited_urls', [])
+        
+        # Obtener URLs base únicas (sin rutas)
+        from urllib.parse import urlparse
+        base_urls = set()
+        for url in visited_urls:
+            if isinstance(url, str):
+                parsed = urlparse(url)
+                base_url = f"{parsed.scheme}://{parsed.netloc}"
+                base_urls.add(base_url)
+        
+        tests = []
+        for base_url in base_urls:
+            tests.extend([
+                {'type': 'DIRECTORY_LISTING', 'target': base_url + '/', 'method': 'GET', 'layer': 'infrastructure'},
+                {'type': 'BACKUP_FILES', 'target': base_url + '/backup.zip', 'method': 'GET', 'layer': 'infrastructure'},
+                {'type': 'HTTPS_ENFORCEMENT', 'target': base_url.replace('https://', 'http://'), 'method': 'GET', 'layer': 'infrastructure'}
+            ])
+        
+        logger.info(f"OK {len(tests)} pruebas de infraestructura generadas para {len(base_urls)} dominios")
+        return tests
+    
+    def _analyze_vulnerabilities(self, scan_results):
         """Fase de análisis"""
+        # Mapear resultados del scanner a vulnerabilidades detalladas
+        vuln_mapping = VulnerabilityMapper.map_results_to_vulnerabilities(
+            scan_results,
+            self.target_url
+        )
+        
+        # Usar análisis estándar como base
         analyzer = VulnerabilityAnalyzer()
         analysis = analyzer.analyze_results(scan_results)
         
-        # Agregar vulnerabilidades de frontend
-        if frontend_results:
-            for vuln in frontend_results:
-                analysis['vulnerabilities'].append({
-                    'id': len(analysis['vulnerabilities']) + 1,
-                    'type': vuln.get('type', 'UNKNOWN'),
-                    'category': 'FRONTEND',
-                    'severity': vuln.get('severity', 'MEDIUM'),
-                    'endpoint': vuln.get('url', 'N/A'),
-                    'description': vuln.get('description', 'Vulnerabilidad de frontend detectada'),
-                    'payload': vuln.get('payload', ''),
-                    'remediation': vuln.get('description', 'Revisar y corregir vulnerabilidad'),
-                    'impact': 'Vulnerabilidad en el cliente que puede comprometer la seguridad',
-                    'evidence': vuln,
-                    'cvss_score': self._get_cvss_for_severity(vuln.get('severity', 'MEDIUM'))
-                })
-            
-            # Actualizar contadores
-            analysis['total_vulnerabilities'] = len(analysis['vulnerabilities'])
-            analysis['critical_count'] = sum(1 for v in analysis['vulnerabilities'] if v['severity'] == 'CRITICAL')
-            analysis['high_count'] = sum(1 for v in analysis['vulnerabilities'] if v['severity'] == 'HIGH')
-            analysis['medium_count'] = sum(1 for v in analysis['vulnerabilities'] if v['severity'] == 'MEDIUM')
-            analysis['low_count'] = sum(1 for v in analysis['vulnerabilities'] if v['severity'] == 'LOW')
+        # Reemplazar vulnerabilidades con las mapeadas (con detalles completos)
+        analysis['frontend_vulnerabilities'] = vuln_mapping['frontend_vulnerabilities']
+        analysis['backend_vulnerabilities'] = vuln_mapping['backend_vulnerabilities']
+        analysis['frontend_critical'] = vuln_mapping['frontend_critical']
+        analysis['frontend_high'] = vuln_mapping['frontend_high']
+        analysis['backend_critical'] = vuln_mapping['backend_critical']
+        analysis['backend_high'] = vuln_mapping['backend_high']
+        analysis['total_vulnerabilities'] = vuln_mapping['total_vulnerabilities']
+        analysis['critical_count'] = vuln_mapping['critical_count']
+        analysis['high_count'] = vuln_mapping['high_count']
+        analysis['medium_count'] = vuln_mapping['medium_count']
+        analysis['low_count'] = vuln_mapping['low_count']
         
         # Generar recomendaciones
         recommendations = analyzer.generate_recommendations()
@@ -440,6 +566,15 @@ class AIPentestAgent:
     
     def _generate_report(self, analysis, test_cases):
         """Fase de generación de reporte"""
+        # Guardar inventario de comunicación
+        if self.traffic_interceptor:
+            logger.info("\n" + "="*80)
+            logger.info("GUARDANDO INVENTARIO DE COMUNICACIÓN")
+            logger.info("="*80)
+            self.traffic_interceptor.save_traffic_log()
+            self.traffic_interceptor.save_page_snapshots()
+            self.traffic_interceptor.generate_inventory_report()
+        
         generator = ReportGenerator('reports')
         
         # Calcular métricas de ejecución
@@ -465,7 +600,6 @@ class AIPentestAgent:
         reports = generator.generate_report(report_data, self.target_url, metrics)
         
         logger.info(f"✅ Reporte HTML generado: {reports['html']}")
-        logger.info(f"✅ Reporte PDF generado: {reports['pdf']}")
         
         return reports['html']  # Retornar HTML para compatibilidad
     

@@ -1,111 +1,87 @@
 {
-  "timestamp": "2026-03-09T17:11:43.158657",
+  "timestamp": "2026-03-10T11:02:59.408053",
   "actions": [
     {
       "type": "click",
-      "selector": "span.label",
-      "text": "Registro de horas",
-      "timestamp": 1773097883847
+      "selector": "span.icon",
+      "text": "",
+      "timestamp": 1773162166952
     },
     {
       "type": "click",
       "selector": "button.btn",
       "text": "Ver registro",
-      "timestamp": 1773097885561
+      "timestamp": 1773162168163
     },
     {
       "type": "click",
       "selector": "span.mat-mdc-button-touch-target",
       "text": "",
-      "timestamp": 1773097889641
+      "timestamp": 1773162172438
     },
     {
       "type": "click",
       "selector": "span.label",
       "text": "Editar",
-      "timestamp": 1773097890781
+      "timestamp": 1773162173437
     },
     {
       "type": "click",
       "selector": "span.mat-mdc-button-touch-target",
       "text": "",
-      "timestamp": 1773097894500
-    },
-    {
-      "type": "click",
-      "selector": "span.mat-mdc-button-touch-target",
-      "text": "",
-      "timestamp": 1773097895439
-    },
-    {
-      "type": "click",
-      "selector": "span.mat-mdc-button-touch-target",
-      "text": "",
-      "timestamp": 1773097895599
-    },
-    {
-      "type": "click",
-      "selector": "span.mat-mdc-button-touch-target",
-      "text": "",
-      "timestamp": 1773097895759
-    },
-    {
-      "type": "click",
-      "selector": "span.mat-mdc-button-touch-target",
-      "text": "",
-      "timestamp": 1773097895903
-    },
-    {
-      "type": "click",
-      "selector": "span.mat-mdc-button-touch-target",
-      "text": "",
-      "timestamp": 1773097897167
+      "timestamp": 1773162174816
     },
     {
       "type": "click",
       "selector": "span.mdc-button__label",
-      "text": "No agregar",
-      "timestamp": 1773097898442
+      "text": "Guardar cambios",
+      "timestamp": 1773162175496
+    },
+    {
+      "type": "click",
+      "selector": "span.mat-mdc-button-touch-target",
+      "text": "",
+      "timestamp": 1773162176673
     }
   ],
   "api_calls": [
     {
       "method": "POST",
       "url": "https://pre-intranet.2bcore.com.mx/api/log/getByCollaborator",
-      "timestamp": "2026-03-09T17:11:43.143858"
+      "timestamp": "2026-03-10T11:02:59.393264"
     },
     {
       "method": "POST",
       "url": "https://pre-intranet.2bcore.com.mx/api/time/get",
-      "timestamp": "2026-03-09T17:11:43.146810"
+      "timestamp": "2026-03-10T11:02:59.396498"
     },
     {
       "method": "POST",
       "url": "https://pre-intranet.2bcore.com.mx/api/oportunity/getByEmployee",
-      "timestamp": "2026-03-09T17:11:43.147645"
+      "timestamp": "2026-03-10T11:02:59.396650"
     },
     {
       "method": "POST",
       "url": "https://pre-intranet.2bcore.com.mx/api/log/getOne",
-      "timestamp": "2026-03-09T17:11:43.153447"
+      "timestamp": "2026-03-10T11:02:59.401847"
     },
     {
       "method": "POST",
       "url": "https://pre-intranet.2bcore.com.mx/api/staff/getAll",
-      "timestamp": "2026-03-09T17:11:43.153803"
+      "timestamp": "2026-03-10T11:02:59.402313"
     },
     {
       "method": "POST",
       "url": "https://pre-intranet.2bcore.com.mx/api/log/update",
-      "timestamp": "2026-03-09T17:11:43.154817"
+      "timestamp": "2026-03-10T11:02:59.403886"
     }
   ],
   "visited_pages": [
-    "https://pre-intranet.2bcore.com.mx/hours-employee",
+    "https://pre-intranet.2bcore.com.mx/update/69ae70d58bd6812615522688",
     "https://pre-intranet.2bcore.com.mx/register;time=1773036000000",
-    "https://pre-intranet.2bcore.com.mx/update/69ae771a8bd68126155227ac"
+    "https://pre-intranet.2bcore.com.mx/hours-employee"
   ],
-  "total_actions": 11,
+  "total_actions": 7,
   "total_apis": 6,
   "total_pages": 3
 }

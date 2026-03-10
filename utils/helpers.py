@@ -13,7 +13,6 @@ def setup_logger(name: str, log_file: str = None) -> logging.Logger:
         '%(asctime)s - %(name)s - %(levelname)s - %(message)s'
     )
     
-    # Console handler con encoding UTF-8
     console_handler = logging.StreamHandler()
     console_handler.setFormatter(formatter)
     console_handler.stream.reconfigure(encoding='utf-8', errors='replace')
@@ -39,7 +38,14 @@ def load_json(filepath: str) -> dict:
 def create_evidence_folder(base_path: str, target_url: str) -> str:
     """Crea carpeta de evidencias con timestamp"""
     timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-    domain = target_url.split('/')[2].replace(':', '_')
+    
+    try:
+        parts = target_url.split('/')
+        domain = parts[2] if len(parts) > 2 else 'unknown'
+        domain = domain.replace(':', '_')
+    except:
+        domain = 'unknown'
+    
     folder_name = f"{domain}_{timestamp}"
     folder_path = Path(base_path) / folder_name
     folder_path.mkdir(parents=True, exist_ok=True)
